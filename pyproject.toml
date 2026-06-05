@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wmav"
+version = "0.1.0"
+description = "World Model Action Verifier: imagine candidate robot actions with a learned world model and let a VLM veto bad ones before execution."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "torch>=2.4",
+    "numpy",
+    "mujoco>=3.1",
+    "diffusers>=0.30",
+    "safetensors",
+    "anthropic>=0.70",
+    "pydantic>=2",
+    "huggingface_hub",
+    "av",
+    "pandas",
+    "pyarrow",
+    "pyyaml",
+    "tqdm",
+    "scikit-image",
+    "imageio",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["wmav*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
