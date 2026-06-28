@@ -1,0 +1,72 @@
+<mujoco model="tabletop">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002" gravity="0 0 -9.81" cone="elliptic" impratio="10"/>
+
+  <visual>
+    <global offwidth="256" offheight="256"/>
+    <quality shadowsize="1024"/>
+  </visual>
+
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.55 0.45 0.35" rgb2="0.5 0.4 0.3" width="256" height="256"/>
+    <material name="table" texture="grid" texrepeat="4 4"/>
+    <material name="red" rgba="0.85 0.15 0.15 1"/>
+    <material name="green" rgba="0.15 0.7 0.2 1"/>
+    <material name="blue" rgba="0.15 0.3 0.85 1"/>
+    <material name="plate_left" rgba="0.95 0.85 0.2 1"/>
+    <material name="plate_right" rgba="0.9 0.9 0.9 1"/>
+    <material name="gripper" rgba="0.2 0.2 0.2 1"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0 -0.3 1.2" dir="0 0.2 -1" diffuse="0.8 0.8 0.8"/>
+    <geom name="floor" type="plane" size="1 1 0.01" pos="0 0 -0.05" rgba="0.2 0.2 0.22 1"/>
+    <geom name="table" type="box" size="0.3 0.3 0.025" pos="0 0 -0.025" material="table" friction="1 0.005 0.0001"/>
+
+    <!-- Third-person camera, roughly matching the BridgeData over-the-shoulder view. -->
+    <camera name="front" pos="0 -0.52 0.42" xyaxes="1 0 0 0 0.62 0.78" fovy="55"/>
+
+    <!-- Plates are thin static targets. -->
+    <geom name="plate_left" type="cylinder" size="0.055 0.003" pos="-0.15 0.1 0.003" material="plate_left" contype="1" conaffinity="1"/>
+    <geom name="plate_right" type="cylinder" size="0.055 0.003" pos="0.15 0.1 0.003" material="plate_right" contype="1" conaffinity="1"/>
+
+    <!-- Floating parallel-jaw gripper driven by a mocap target through a weld. -->
+    <body name="mocap" mocap="true" pos="0 -0.1 0.2"/>
+    <body name="gripper" pos="0 -0.1 0.2">
+      <freejoint name="gripper_free"/>
+      <inertial pos="0 0 0" mass="0.5" diaginertia="0.001 0.001 0.001"/>
+      <geom name="palm" type="box" size="0.035 0.012 0.012" pos="0 0 0.03" material="gripper"/>
+      <body name="finger_left" pos="0 0 0">
+        <joint name="finger_left" type="slide" axis="1 0 0" range="-0.03 0" damping="2"/>
+        <geom name="finger_left" type="box" size="0.005 0.012 0.025" pos="0.03 0 0" material="gripper" friction="2 0.01 0.001" condim="4"/>
+      </body>
+      <body name="finger_right" pos="0 0 0">
+        <joint name="finger_right" type="slide" axis="1 0 0" range="0 0.03" damping="2"/>
+        <geom name="finger_right" type="box" size="0.005 0.012 0.025" pos="-0.03 0 0" material="gripper" friction="2 0.01 0.001" condim="4"/>
+      </body>
+      <site name="tcp" pos="0 0 -0.015" size="0.004" rgba="1 0 1 0"/>
+    </body>
+
+    <body name="red_block" pos="0 0 0.02">
+      <freejoint name="red_block"/>
+      <geom name="red_block" type="box" size="0.018 0.018 0.018" material="red" mass="0.05" friction="1.5 0.01 0.001" condim="4"/>
+    </body>
+    <body name="green_block" pos="0.05 0 0.02">
+      <freejoint name="green_block"/>
+      <geom name="green_block" type="box" size="0.018 0.018 0.018" material="green" mass="0.05" friction="1.5 0.01 0.001" condim="4"/>
+    </body>
+    <body name="blue_block" pos="-0.05 0 0.02">
+      <freejoint name="blue_block"/>
+      <geom name="blue_block" type="box" size="0.018 0.018 0.018" material="blue" mass="0.05" friction="1.5 0.01 0.001" condim="4"/>
+    </body>
+  </worldbody>
+
+  <equality>
+    <weld name="mocap_weld" body1="mocap" body2="gripper" solref="0.01 1"/>
+    <joint name="finger_sync" joint1="finger_left" joint2="finger_right" polycoef="0 -1 0 0 0"/>
+  </equality>
+
+  <actuator>
+    <position name="grip" joint="finger_right" kp="200" ctrlrange="0 0.03" forcerange="-20 20"/>
+  </actuator>
+</mujoco>
