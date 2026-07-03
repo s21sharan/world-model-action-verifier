@@ -130,6 +130,10 @@ class TabletopEnv:
     def block_pos(self, name: str) -> np.ndarray:
         return self.data.body(name).xpos.copy()
 
+    def block_speed(self, name: str) -> float:
+        adr = self.model.joint(name).dofadr[0]
+        return float(np.linalg.norm(self.data.qvel[adr : adr + 3]))
+
     def plate_pos(self, name: str) -> np.ndarray:
         return self.model.geom(name).pos.copy()
 
