@@ -10,10 +10,10 @@ __pycache__/
 .env
 
 # Data, checkpoints, outputs
-data/
-checkpoints/
-runs/
-outputs/
+/data/
+/checkpoints/
+/runs/
+/outputs/
 *.pt
 *.npz
 
