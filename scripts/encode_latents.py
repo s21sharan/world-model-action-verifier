@@ -6,6 +6,8 @@
 
 import argparse
 
+import torch
+
 from wmav.data.latents import build_cache
 from wmav.models.vae import FrozenVAE
 from wmav.utils import get_device
@@ -17,8 +19,9 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--device", default=None)
+    p.add_argument("--fp16", action="store_true", help="half-precision VAE (about 20%% faster on MPS)")
     args = p.parse_args()
-    vae = FrozenVAE(device=get_device(args.device))
+    vae = FrozenVAE(device=get_device(args.device), dtype=torch.float16 if args.fp16 else torch.float32)
     cache = build_cache(args.src, args.out, vae, args.batch_size)
     print(f"{len(cache['starts'])} episodes, {len(cache['latents'])} frames -> {args.out}")
 
