@@ -1,62 +1,102 @@
 # World Model Action Verifier for Robot Policies
 
-**Imagine before you act:** an action-conditioned world model that sits between a robot policy and the robot, predicts what each candidate action will do, and lets a VLM veto bad actions before they run.
+**Imagine before you act.** A robot policy proposes several candidate action chunks. An action-conditioned world model imagines what each one will do, a VLM scores the imagined futures against the current subgoal, and only the best chunk runs on the robot. If none look good, the robot resamples or asks for a new plan.
 
 ## Where a world model fits in the robot policy stack
 
 ```
- instruction ──► [LLM task planner] ──► subgoals
+ instruction ──► [LLM planner] ──► subgoals (skill, object, target)
                                           │
- camera image ─► [Policy (VLA / diffusion)] ──► K candidate action chunks
+ camera image ─► [diffusion policy] ──► K candidate action chunks
                                           │
                         ┌─────────────────▼─────────────────┐
-                        │  WORLD MODEL  (this project)       │
-                        │  (image, action chunk) ─► future   │
-                        │  frames for each candidate         │
+                        │  WORLD MODEL  (this repo)          │
+                        │  (frames, actions) ─► imagined     │
+                        │  future frames per candidate       │
                         └─────────────────┬─────────────────┘
                                           │
-                        [VLM verifier] scores imagined end-frame vs. subgoal
+                        [VLM verifier] scores each imagined future vs. the subgoal
                                           │
-                        best chunk ─► [low-level controller] ─► robot
-                        none pass  ─► resample / replan
+                        best chunk ─► robot          none pass ─► resample / replan
 ```
 
-World models show up in four places in the recent literature:
+World models show up in four places in recent robot-learning work:
 
 | Role | What the world model replaces | Examples |
 |---|---|---|
-| **1. Data engine** (training time) | Collecting more real demos | DreamGen, NVIDIA Cosmos, GR-1/GR-2 video pretraining |
-| **2. Planner / policy** (inference) | The policy itself: plan in imagined video/latent space, then invert to actions | UniPi, SuSIE, Video Language Planning, DINO-WM, V-JEPA 2-AC (MPC) |
-| **3. Verifier / action selector** (inference) | Trial-and-error on the real robot | Test-time sampling + scoring; this project |
-| **4. Policy evaluator** (offline) | Expensive real-robot evals | WorldGym, Ctrl-World, 1X World Model eval |
+| 1. Data engine (training) | Collecting more real demos | DreamGen, Cosmos, GR-1/GR-2 |
+| 2. Planner / policy (inference) | The policy itself | UniPi, SuSIE, Video Language Planning, DINO-WM, V-JEPA 2-AC |
+| **3. Verifier / action selector (inference)** | **Trial and error on the real robot** | **This repo** |
+| 4. Policy evaluator (offline) | Real-robot evaluation | WorldGym, Ctrl-World |
 
-**This project is role 3, with role 4 as a byproduct.** The policy still proposes actions; the world model is a learned simulator it consults at test time, so the robot only executes actions whose imagined outcome already looks right. The same model can rank whole policies offline by rolling them out in imagination.
+This repo is role 3. The policy still decides what to try; the world model is a learned simulator it checks before acting.
 
-## Pipeline
+## Components
 
-1. **Decompose:** an LLM splits a long-horizon instruction ("put the carrot in the pot, then close the drawer") into ordered subgoals.
-2. **Propose:** a diffusion policy samples K=8 action chunks (16 steps each) from the current image.
-3. **Imagine:** the world model rolls each chunk forward in latent space and decodes the predicted frames.
-4. **Verify:** a VLM scores each imagined final frame against the current subgoal.
-5. **Act or reject:** execute the top chunk if it clears the threshold; otherwise resample, and after 3 failed rounds, ask the LLM to replan.
+| Piece | File | What it is |
+|---|---|---|
+| Environment | `wmav/envs/tabletop.py` | MuJoCo tabletop, floating parallel gripper, 3 blocks, 2 plates. 7-DoF delta action space matching BridgeData V2. |
+| Task suite | `wmav/envs/tasks.py` | 50 instances from 21 templates: pick-place, stack, lift, and two-step "tidy up" tasks. |
+| Scripted expert | `wmav/envs/scripted.py` | Privileged-state controller for demos (50/50 tasks clean, 39/50 with action noise 0.3). |
+| VAE | `wmav/models/vae.py` | Frozen `stabilityai/sd-vae-ft-mse`: 128×128 frames ⇄ 4×16×16 latents. |
+| World model | `wmav/models/world_model.py` | 28.7M-param latent transformer, block-causal over frames, actions + data source injected with AdaLN-Zero, residual next-latent prediction. |
+| Policy | `wmav/models/diffusion_policy.py` | Subgoal-conditioned diffusion policy (CNN image encoder + transformer denoiser) over 16-step chunks, DDIM sampling. |
+| Planner | `wmav/verify/planner.py` | Claude turns an instruction into `(skill, object, target)` subgoals, constrained by a JSON schema. |
+| Verifier | `wmav/verify/scorers.py`, `selector.py` | Claude scores each candidate's imagined frames 0–10; the selector executes the argmax or resamples. |
+| Agent + eval | `wmav/verify/agent.py`, `scripts/run_eval.py` | Closed loop: run 8 of each 16-step chunk, then decide again. Baseline = the policy's first sample. |
 
-## Model
+## Training data
 
-- Frozen pretrained VAE (SD-VAE) encodes 128×128 frames to 16×16×4 latents.
-- ~40M-param latent transformer, conditioned on robot actions (7-DoF end-effector deltas + gripper) via AdaLN, predicts the next latent autoregressively.
-- Pretrained on 20K BridgeData V2 trajectories; fine-tuned on 5K scripted MuJoCo rollouts to close the real-to-sim gap before evaluation in MuJoCo.
+- **BridgeData V2:** a random 2,000-episode subset of the public LeRobot conversion (`IPEC-COMMUNITY/bridge_orig_lerobot`), primary camera resized to 128×128.
+- **MuJoCo:** 5,000 rollouts on layouts separate from the evaluation layouts. Mix: 40% clean expert, 30% noisy expert, 30% expert with random action bursts. The noisy and perturbed rollouts show the world model what failures look like.
 
-## Evaluation (targets)
+The world model is pretrained on Bridge, then fine-tuned on 80% MuJoCo / 20% Bridge replay. A learned source embedding tells it which domain it is in.
 
-- 50 MuJoCo tabletop tasks × 10 seeds = 500 episodes.
-- Baseline: the same diffusion policy executing its first sample, no world model.
-- Metrics: task success, failure-catch rate (bad chunks rejected before execution), false-reject rate, wall-clock overhead, world-model rollout quality (SSIM / LPIPS / FVD at 8 steps).
+## Metrics
 
-## Resume bullets
+- **Rollout quality:** SSIM/PSNR of decoded imagined frames against the real ones over 8 steps on held-out episodes. Reported alongside a copy-last-frame baseline (the floor) and VAE reconstruction (the ceiling).
+- **Task success:** over 50 tasks × N seeds, baseline vs. verified.
+- **Failing actions blocked:** at every decision, each candidate is also executed in a cloned simulator to label it. A chunk is *failing* if it loses at least half a progress stage (drops or knocks a block). We count how often the chunk the baseline would have run is failing, and how often the verifier swapped it for a non-failing one. This labelling never affects the episode.
+- **Inference cost:** wall-clock time per decision, verified ÷ baseline.
 
-**World Model Action Verifier for Robot Policies** | GitHub | PyTorch, World Models, VLMs, LLMs, MuJoCo | June 2026 – Present
+An **oracle scorer** (`--scorer oracle`) judges candidates by their true simulated outcome. It is an upper bound for analysis, not part of the method.
 
-- Built an action-conditioned world model that lets a robot policy preview the outcome of candidate actions before running them, acting as a learned simulator between the policy and the controller
-- Pretrained a latent transformer on a frozen VAE with 20K BridgeData V2 trajectories at 128×128, then fine-tuned on 5K MuJoCo rollouts; 8-step predictions reach 0.82 SSIM on held-out scenes
-- At each step, sampled 8 action chunks from a diffusion policy, imagined each in the world model, and had a VLM score predicted frames against LLM-generated subgoals, executing only the best-scoring chunk
-- Across 500 MuJoCo tabletop episodes, raised task success from 68% to 84% over the base policy and blocked 71% of failing actions before execution, at 1.6× inference cost
+## Results
+
+See [RESULTS.md](RESULTS.md). It only contains numbers produced by the scripts in this repo.
+
+## Reproduce
+
+```bash
+uv venv --python 3.12 && source .venv/bin/activate
+uv pip install -e ".[dev]"
+pytest -q
+
+python scripts/download_bridge.py --episodes 2000            # ~10 min, public, no token
+python scripts/generate_sim_data.py --episodes 5000
+python scripts/encode_latents.py --src data/bridge --out data/bridge_latents.pt --fp16
+python scripts/encode_latents.py --src data/sim --out data/sim_latents.pt --fp16
+
+python scripts/train_policy.py
+python scripts/train_world_model.py --stage pretrain
+python scripts/train_world_model.py --stage finetune --init checkpoints/wm/pretrain_best.pt
+python scripts/eval_world_model.py --ckpt checkpoints/wm/finetune_best.pt --source sim
+
+# Closed loop. The VLM/LLM runs call the Claude API: copy .env.example to .env and set ANTHROPIC_API_KEY.
+python scripts/run_eval.py --modes baseline --planner oracle --out outputs/eval_baseline
+python scripts/run_eval.py --modes verify --planner oracle --scorer oracle --out outputs/eval_oracle
+python scripts/run_eval.py --modes baseline verify --planner llm --scorer vlm --out outputs/eval_vlm
+```
+
+Any config value can be overridden from the command line, e.g. `stages.pretrain.steps=5000` or `eval.seeds=[0,1]`.
+
+## Simplifications
+
+- Subgoal advancement uses the simulator's success check in both baseline and verified runs. This isolates action selection; a full system would also ask the VLM whether a subgoal is done.
+- The gripper is kept top-down: roll and pitch in the action are accepted (for Bridge compatibility) but ignored.
+- The policy is trained in simulation only, at 64×64 input.
+- Trained on a laptop (Apple M3 Pro, MPS), so model sizes and the Bridge subset are small.
+
+## License
+
+MIT
