@@ -9,7 +9,7 @@ from pathlib import Path
 
 import torch
 import torch.nn.functional as F
-from torch.utils.data import DataLoader, WeightedRandomSampler, ConcatDataset
+from torch.utils.data import ConcatDataset, DataLoader, WeightedRandomSampler
 
 from wmav.data.latents import LatentWindowDataset, action_stats, split_episodes
 from wmav.models.world_model import WorldModel, WorldModelConfig
@@ -117,7 +117,8 @@ def train_stage(cfg: dict, stage: str, out_dir: str | Path, init: str | Path | N
         batch = {k: v.to(dev) for k, v in batch.items()}
         for g in opt.param_groups:
             g["lr"] = lr_at(step, steps, tcfg["lr"], tcfg["warmup_steps"])
-        loss, logs = compute_loss(model, batch, tcfg["context_noise"], tcfg["rollout_loss_steps"], tcfg["rollout_loss_weight"])
+        with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=tcfg.get("amp", False)):
+            loss, logs = compute_loss(model, batch, tcfg["context_noise"], tcfg["rollout_loss_steps"], tcfg["rollout_loss_weight"])
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), tcfg["grad_clip"])

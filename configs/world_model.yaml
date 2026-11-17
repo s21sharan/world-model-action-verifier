@@ -20,6 +20,7 @@ train:
   weight_decay: 0.05
   warmup_steps: 500
   grad_clip: 1.0
+  amp: true              # bf16 autocast: roughly halves activation memory
   context_noise: 0.1     # max std of Gaussian noise on input latents (rollout robustness)
   rollout_loss_steps: 0  # >0 adds a k-step autoregressive loss at the end of each window
   rollout_loss_weight: 0.5
