@@ -15,8 +15,19 @@ def load_config(path: str | Path, overrides: list[str] | None = None) -> dict[st
         key, _, raw = item.partition("=")
         if not _:
             raise ValueError(f"override must look like key=value, got {item!r}")
-        _set_dotted(cfg, key, yaml.safe_load(raw))
+        _set_dotted(cfg, key, _parse_value(raw))
     return cfg
+
+
+def _parse_value(raw: str) -> Any:
+    value = yaml.safe_load(raw)
+    if isinstance(value, str):
+        # PyYAML (YAML 1.1) leaves "1e-4" as a string; treat it as the float it obviously is
+        try:
+            return float(value)
+        except ValueError:
+            pass
+    return value
 
 
 def _set_dotted(cfg: dict, key: str, value: Any) -> None:
