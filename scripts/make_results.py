@@ -103,6 +103,19 @@ def main():
             rows.append(f"| {desc} [{mode}] | {r['successes']}/{r['episodes']} ({pct(r['success_rate'])}) | {blocked} | {r['mean_decision_seconds']:.2f}s | {r['mean_steps']:.0f} |")
     lines += ["| run | success | failing chunks blocked | s / decision | steps |", "|---|---|---|---|---|", *rows, ""]
     lines += matched_comparison()
+    lines += [
+        "## How to read these numbers", "",
+        "- **Oracle scorer is an upper bound.** It rates each candidate by rolling it out in a cloned copy of the",
+        "  simulator, so it measures what the propose-and-select loop can deliver with a perfect judge. The",
+        "  full method replaces it with Claude scoring world-model imagined frames (`eval_vlm`).",
+        "- **Failing chunks blocked** counts decisions where the policy's first sample would have lowered task",
+        "  progress by 0.5 stage or more (labelled in a cloned sim) and the verifier picked a chunk that did not.",
+        "- **Time per decision** for the baseline is one diffusion sample on CPU; the verifier adds 8 samples,",
+        "  8 world-model rollouts of 8 steps, VAE decoding and scoring on an M3 Pro GPU. Read the ratio as",
+        "  order-of-magnitude.",
+        "- Subgoals come from the task definition (oracle planner) in these runs, so they isolate the verifier.",
+        "",
+    ]
     Path("RESULTS.md").write_text("\n".join(lines))
     print("\n".join(lines))
 
