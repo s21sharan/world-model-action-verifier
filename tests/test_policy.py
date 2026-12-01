@@ -54,3 +54,15 @@ def test_policy_dataset_from_rollouts(tmp_path):
     assert item["subgoal"].shape == (3,)
     raw = item["actions"] * ds.stats["std"] + ds.stats["mean"]
     assert torch.allclose(raw[-1, :6], torch.zeros(6), atol=1e-5)  # padded with "hold still"
+
+
+def test_make_state_uses_scaled_offsets():
+    from wmav.data.policy_dataset import make_state
+
+    ee = np.array([0.1, 0.0, 0.2, 1.0])
+    blocks = np.array([0.1, 0.0, 0.0, 0.0, 0.0, 0.2, 0.3, 0.0, 0.2])
+    s = make_state(ee, blocks)
+    assert s.shape == (13,)
+    np.testing.assert_allclose(s[4:7], [0.0, 0.0, -2.0], atol=1e-5)  # red block 20 cm below
+    np.testing.assert_allclose(s[10:13], [2.0, 0.0, 0.0], atol=1e-5)
+    assert make_state(np.stack([ee] * 5), np.stack([blocks] * 5)).shape == (5, 13)
