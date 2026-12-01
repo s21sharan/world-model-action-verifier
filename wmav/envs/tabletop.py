@@ -19,6 +19,7 @@ ASSET = Path(__file__).parent / "assets" / "tabletop.xml"
 
 BLOCKS = ("red_block", "green_block", "blue_block")
 PLATES = ("plate_left", "plate_right")
+PLATE_POS = {"plate_left": np.array([-0.15, 0.1, 0.003]), "plate_right": np.array([0.15, 0.1, 0.003])}  # fixed in the XML
 
 ACTION_DIM = 7
 MAX_POS_DELTA = 0.02  # meters per step
