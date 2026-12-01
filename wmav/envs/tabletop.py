@@ -123,6 +123,7 @@ class TabletopEnv:
             "ee_yaw": self._yaw,
             "gripper": self.gripper_opening(),
             "blocks": {b: self.block_pos(b) for b in BLOCKS},
+            "block_yaw": {b: self.block_yaw(b) for b in BLOCKS},
         }
 
     def tcp_pos(self) -> np.ndarray:
@@ -130,6 +131,12 @@ class TabletopEnv:
 
     def block_pos(self, name: str) -> np.ndarray:
         return self.data.body(name).xpos.copy()
+
+    def block_yaw(self, name: str) -> float:
+        """Yaw of a block folded into [-pi/4, pi/4) (a cube looks the same every 90 degrees)."""
+        w, x, y, z = self.data.body(name).xquat
+        yaw = np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+        return float((yaw + np.pi / 4) % (np.pi / 2) - np.pi / 4)
 
     def block_speed(self, name: str) -> float:
         adr = self.model.joint(name).dofadr[0]

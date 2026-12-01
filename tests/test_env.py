@@ -65,3 +65,11 @@ def test_state_roundtrip(env):
         env.step(action)
     env.set_state(state)
     np.testing.assert_array_equal(env.render(), img_before)
+
+
+def test_observe_reports_block_yaw_in_cube_range():
+    env = TabletopEnv()
+    obs = env.reset(seed=3)
+    for b, yaw in obs["block_yaw"].items():
+        assert -np.pi / 4 <= yaw < np.pi / 4
+    env.close()
