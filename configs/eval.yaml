@@ -9,7 +9,7 @@ eval:
 
 verifier:
   num_candidates: 8
-  horizon: 8            # imagined steps per candidate (= execute_steps)
+  horizon: 8            # imagined steps per candidate (looks past the 4 executed steps)
   threshold: 4.0        # VLM score (0-10) needed to execute without resampling
   max_rounds: 2
 
