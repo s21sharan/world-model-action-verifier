@@ -32,6 +32,10 @@ def _random_burst(rng: np.random.Generator, length: int) -> list[np.ndarray]:
     return [a.copy() for _ in range(length)]
 
 
+def _yaws(obs: dict) -> np.ndarray:
+    return np.r_[obs["ee_yaw"], [obs["block_yaw"][b] for b in BLOCKS]]
+
+
 def generate_episode(index: int, mode: str, image_size: int = 128) -> dict:
     rng = np.random.default_rng(TRAIN_SEED_OFFSET + index)
     text, subgoals = TEMPLATES[rng.integers(len(TEMPLATES))]
@@ -43,18 +47,26 @@ def generate_episode(index: int, mode: str, image_size: int = 128) -> dict:
 
     frames, ee, actions, sg_idx = [obs["image"]], [np.r_[obs["ee_pos"], obs["gripper"]]], [], []
     objects = [np.concatenate([obs["blocks"][b] for b in BLOCKS])]
+    yaws = [_yaws(obs)]
+    labels: list[np.ndarray] = []
     burst: list[np.ndarray] = []
     for _ in range(task.max_steps):
         if tracker.update(env):
             expert.reset()
         if mode == "perturbed" and not burst and rng.random() < 0.08:
             burst = _random_burst(rng, int(rng.integers(2, 6)))
-        a = burst.pop() if burst else expert.act(env, tracker.current)
+        if burst:
+            a = label = burst.pop()
+        else:
+            a = expert.act(env, tracker.current)
+            label = expert.last_clean
         obs, _ = env.step(a)
         frames.append(obs["image"])
         ee.append(np.r_[obs["ee_pos"], obs["gripper"]])
         objects.append(np.concatenate([obs["blocks"][b] for b in BLOCKS]))
         actions.append(a)
+        labels.append(label)
+        yaws.append(_yaws(obs))
         sg_idx.append(tracker.index)
         if task_done(env, task):
             break
@@ -65,6 +77,8 @@ def generate_episode(index: int, mode: str, image_size: int = 128) -> dict:
         "actions": np.stack(actions).astype(np.float32),
         "ee": np.stack(ee).astype(np.float32),
         "objects": np.stack(objects).astype(np.float32),  # red, green, blue block xyz
+        "yaw": np.stack(yaws).astype(np.float32),  # gripper yaw, then red, green, blue block yaw
+        "expert_actions": np.stack(labels).astype(np.float32),  # executed action minus injected noise
         "subgoal_index": np.asarray(sg_idx, dtype=np.int16),
         "subgoals": np.asarray([[s.skill, s.obj, s.target] for s in task.subgoals]),
         "instruction": np.asarray(task.instruction),

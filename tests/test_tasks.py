@@ -63,3 +63,13 @@ def test_progress_increases_along_expert_rollout():
     assert stages[-1] == 4
     assert max(stages) == 4 and 1 in stages
     env.close()
+
+
+def test_noisy_rollout_keeps_clean_labels():
+    from wmav.data.sim_rollouts import generate_episode
+
+    ep = generate_episode(0, "noisy")
+    assert ep["expert_actions"].shape == ep["actions"].shape
+    assert ep["yaw"].shape == (len(ep["frames"]), 4)
+    assert not np.allclose(ep["expert_actions"][:, :3], ep["actions"][:, :3])
+    np.testing.assert_array_equal(ep["expert_actions"][:, 6], ep["actions"][:, 6])  # gripper is never noised
