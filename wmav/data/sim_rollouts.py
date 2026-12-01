@@ -17,7 +17,7 @@ from tqdm import tqdm
 
 from wmav.envs.runner import SubgoalTracker
 from wmav.envs.scripted import ScriptedExpert
-from wmav.envs.tabletop import MAX_POS_DELTA, TabletopEnv
+from wmav.envs.tabletop import BLOCKS, MAX_POS_DELTA, TabletopEnv
 from wmav.envs.tasks import TEMPLATES, Task, task_done
 
 TRAIN_SEED_OFFSET = 100_000
@@ -42,6 +42,7 @@ def generate_episode(index: int, mode: str, image_size: int = 128) -> dict:
     tracker = SubgoalTracker(task.subgoals)
 
     frames, ee, actions, sg_idx = [obs["image"]], [np.r_[obs["ee_pos"], obs["gripper"]]], [], []
+    objects = [np.concatenate([obs["blocks"][b] for b in BLOCKS])]
     burst: list[np.ndarray] = []
     for _ in range(task.max_steps):
         if tracker.update(env):
@@ -52,6 +53,7 @@ def generate_episode(index: int, mode: str, image_size: int = 128) -> dict:
         obs, _ = env.step(a)
         frames.append(obs["image"])
         ee.append(np.r_[obs["ee_pos"], obs["gripper"]])
+        objects.append(np.concatenate([obs["blocks"][b] for b in BLOCKS]))
         actions.append(a)
         sg_idx.append(tracker.index)
         if task_done(env, task):
@@ -62,6 +64,7 @@ def generate_episode(index: int, mode: str, image_size: int = 128) -> dict:
         "frames": np.stack(frames).astype(np.uint8),
         "actions": np.stack(actions).astype(np.float32),
         "ee": np.stack(ee).astype(np.float32),
+        "objects": np.stack(objects).astype(np.float32),  # red, green, blue block xyz
         "subgoal_index": np.asarray(sg_idx, dtype=np.int16),
         "subgoals": np.asarray([[s.skill, s.obj, s.target] for s in task.subgoals]),
         "instruction": np.asarray(task.instruction),
