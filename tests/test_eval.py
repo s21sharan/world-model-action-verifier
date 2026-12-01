@@ -47,3 +47,15 @@ def test_evaluate_rollouts_runs(tmp_path):
     m, ex = evaluate_rollouts(wm, stats, FakeVAE(), cache, tmp_path, "sim", horizon=4, val_fraction=0.5)
     assert m["episodes"] == 2 and len(m["ssim"]) == 4
     assert comparison_grid(ex).shape == (4 * 128, 4 * 128, 3)
+
+
+def test_motion_mask_and_masked_mae():
+    from wmav.eval.wm_metrics import masked_mae, motion_mask
+
+    last = np.zeros((4, 4, 3), dtype=np.uint8)
+    real = last.copy()
+    real[0, 0] = 200
+    mask = motion_mask(real, last)
+    assert mask.sum() == 1
+    assert masked_mae(last, real, mask) == 200
+    assert np.isnan(masked_mae(last, real, np.zeros_like(mask)))
