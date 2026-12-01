@@ -12,7 +12,7 @@ TINY = PolicyConfig(dim=64, depth=1, heads=2, diffusion_steps=20, sample_steps=4
 def obs(b=2):
     return (
         torch.randint(0, 255, (b, 64, 64, 3), dtype=torch.uint8),
-        torch.randn(b, 19),
+        torch.randn(b, 21),
         torch.stack([subgoal_ids(Subgoal("pick_place", "red_block", "plate_left"))] * b),
     )
 
@@ -48,6 +48,7 @@ def test_policy_dataset_from_rollouts(tmp_path):
     for i, mode in enumerate(["clean", "noisy", "perturbed"]):
         np.savez_compressed(tmp_path / f"sim_{i:06d}.npz", **generate_episode(i, mode))
     ds = PolicyDataset(tmp_path, chunk=16)
+    assert ds.states.shape[1] == 21
     item = ds[len(ds) - 1]  # last step: chunk runs past the episode end
     assert item["image"].shape == (64, 64, 3)
     assert item["actions"].shape == (16, 7)
@@ -63,19 +64,21 @@ def test_make_state_is_goal_relative():
     ee = np.array([0.1, 0.0, 0.2, 1.0])
     blocks = np.array([0.1, 0.0, 0.0, 0.0, 0.0, 0.2, 0.3, 0.0, 0.2])
     sg = subgoal_ids(Subgoal("pick_place", "red_block", "plate_left")).numpy()
-    s = make_state(ee, blocks, sg)
-    assert s.shape == (19,)
+    yaw = np.array([0.1, 0.0, 0.3, 0.0])
+    s = make_state(ee, blocks, sg, yaw)
+    assert s.shape == (21,)
+    np.testing.assert_allclose(s[19:], [0.1, -0.1], atol=1e-6)  # gripper yaw, turn to red
     np.testing.assert_allclose(s[3], 1.0)  # gripper opening is not rescaled
     np.testing.assert_allclose(s[4:7], [0.0, 0.0, -2.0], atol=1e-5)  # red block 20 cm below
     np.testing.assert_allclose(s[7:10], (PLATE_POS["plate_left"] - ee[:3]) * 10, atol=1e-5)
     np.testing.assert_allclose(s[16:19], [2.0, 0.0, 0.0], atol=1e-5)
-    stack = make_state(ee, blocks, subgoal_ids(Subgoal("stack", "blue_block", "green_block")).numpy())
+    stack = make_state(ee, blocks, subgoal_ids(Subgoal("stack", "blue_block", "green_block")).numpy(), yaw)
     np.testing.assert_allclose(stack[4:7], [2.0, 0.0, 0.0], atol=1e-5)
     np.testing.assert_allclose(stack[7:10], [-1.0, 0.0, 0.0], atol=1e-5)
-    lift = make_state(ee, blocks, subgoal_ids(Subgoal("lift", "green_block")).numpy())
+    lift = make_state(ee, blocks, subgoal_ids(Subgoal("lift", "green_block")).numpy(), yaw)
     np.testing.assert_allclose(lift[7:10], 0.0)
-    batch = make_state(np.stack([ee] * 5), np.stack([blocks] * 5), np.stack([sg] * 5))
-    assert batch.shape == (5, 19)
+    batch = make_state(np.stack([ee] * 5), np.stack([blocks] * 5), np.stack([sg] * 5), np.stack([yaw] * 5))
+    assert batch.shape == (5, 21)
 
 
 def test_plate_constants_match_scene():

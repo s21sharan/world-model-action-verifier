@@ -1,9 +1,13 @@
 """Behaviour-cloning dataset for the diffusion policy, built from MuJoCo rollouts.
 
-State is goal-relative (19 dims, positions in decimetres): ee xyz, gripper
+State is goal-relative (21 dims, positions in decimetres): ee xyz, gripper
 opening, offset from the gripper to the subgoal's object, offset to its target
-(a plate or another block; zero for "lift"), and offsets to all three blocks.
+(a plate or another block; zero for "lift"), offsets to all three blocks, the
+gripper yaw and the yaw the gripper must turn to line up with the object.
 See `make_state`.
+
+Labels are the expert's clean actions: in noisy demos the noise is executed
+(so the policy sees off-course states) but not imitated, as in DART.
 Perturbed episodes are skipped (their random bursts are not good labels), and
 so are episodes that failed. Images are stored at 64x64 so the whole set fits
 in memory on a laptop.
@@ -27,9 +31,10 @@ from wmav.models.diffusion_policy import subgoal_ids
 POS_SCALE = 10.0  # metres -> decimetres
 
 
-def make_state(ee: np.ndarray, blocks: np.ndarray, subgoal: np.ndarray) -> np.ndarray:
+def make_state(ee: np.ndarray, blocks: np.ndarray, subgoal: np.ndarray, yaw: np.ndarray) -> np.ndarray:
     """ee: [..., 4] (xyz + gripper opening); blocks: [..., 9] (xyz of red, green,
-    blue); subgoal: [..., 3] ids from `subgoal_ids`. Returns [..., 19]."""
+    blue); subgoal: [..., 3] ids from `subgoal_ids`; yaw: [..., 4] (gripper,
+    then red, green, blue block). Returns [..., 21]."""
     ee = np.asarray(ee, dtype=np.float32)
     lead = ee.shape[:-1]
     blocks = np.asarray(blocks, dtype=np.float32).reshape(*lead, 3, 3)
@@ -42,7 +47,11 @@ def make_state(ee: np.ndarray, blocks: np.ndarray, subgoal: np.ndarray) -> np.nd
     pos = ee[..., :3]
     tgt_off = np.where(subgoal[..., 2:3] == TARGETS.index("none"), 0.0, tgt - pos)
     offsets = (blocks - pos[..., None, :]).reshape(*lead, 9)
-    return np.concatenate([pos, ee[..., 3:] / POS_SCALE, obj - pos, tgt_off, offsets], axis=-1) * POS_SCALE
+    yaw = np.asarray(yaw, dtype=np.float32).reshape(*lead, 4)
+    obj_yaw = np.take_along_axis(yaw[..., 1:], subgoal[..., 1:2], axis=-1)
+    yaw_feats = np.concatenate([yaw[..., :1], obj_yaw - yaw[..., :1]], axis=-1)
+    space = np.concatenate([pos, ee[..., 3:] / POS_SCALE, obj - pos, tgt_off, offsets], axis=-1) * POS_SCALE
+    return np.concatenate([space, yaw_feats], axis=-1).astype(np.float32)
 
 
 def resize(frames: np.ndarray, size: int) -> np.ndarray:
@@ -69,8 +78,8 @@ class PolicyDataset(Dataset):
             sgs = [subgoal_ids(Subgoal(*row)) for row in ep["subgoals"]]
             images.append(resize(ep["frames"][:T], image_size))
             sg_t = torch.stack([sgs[i] for i in ep["subgoal_index"]])
-            states.append(make_state(ep["ee"][:T], ep["objects"][:T], sg_t.numpy()))
-            actions.append(ep["actions"])
+            states.append(make_state(ep["ee"][:T], ep["objects"][:T], sg_t.numpy(), ep["yaw"][:T]))
+            actions.append(ep["expert_actions"])
             subgoals.append(sg_t)
             index += [(offset + t, offset + T) for t in range(T)]  # (step, episode end)
             offset += T

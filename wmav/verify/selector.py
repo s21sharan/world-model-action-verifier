@@ -39,7 +39,8 @@ class Decision:
 
 def policy_state(obs: dict, sg: Subgoal) -> np.ndarray:
     ee = np.r_[obs["ee_pos"], obs["gripper"]]
-    return make_state(ee, np.concatenate([obs["blocks"][b] for b in BLOCKS]), subgoal_ids(sg).numpy())
+    yaw = np.r_[obs["ee_yaw"], [obs["block_yaw"][b] for b in BLOCKS]]
+    return make_state(ee, np.concatenate([obs["blocks"][b] for b in BLOCKS]), subgoal_ids(sg).numpy(), yaw)
 
 
 class PolicyProposer:
