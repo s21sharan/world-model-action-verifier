@@ -1,5 +1,6 @@
 """Behaviour-cloning dataset for the diffusion policy, built from MuJoCo rollouts.
 
+State is [ee xyz, gripper opening, red/green/blue block xyz] (13 dims).
 Perturbed episodes are skipped (their random bursts are not good labels), and
 so are episodes that failed. Images are stored at 64x64 so the whole set fits
 in memory on a laptop.
@@ -42,7 +43,7 @@ class PolicyDataset(Dataset):
             T = len(ep["actions"])
             sgs = [subgoal_ids(Subgoal(*row)) for row in ep["subgoals"]]
             images.append(resize(ep["frames"][:T], image_size))
-            states.append(ep["ee"][:T])
+            states.append(np.concatenate([ep["ee"][:T], ep["objects"][:T]], axis=1))
             actions.append(ep["actions"])
             subgoals.append(torch.stack([sgs[i] for i in ep["subgoal_index"]]))
             index += [(offset + t, offset + T) for t in range(T)]  # (step, episode end)

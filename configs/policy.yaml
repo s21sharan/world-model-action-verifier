@@ -1,6 +1,7 @@
 model:
   image_size: 64
   chunk: 16
+  state_dim: 13
   dim: 256
   depth: 4
   heads: 4
@@ -8,7 +9,7 @@ model:
   sample_steps: 10
 
 data:
-  sim_dir: data/sim
+  sim_dir: data/sim_v2   # same rollouts as data/sim, plus block positions
   max_episodes: null
 
 train:

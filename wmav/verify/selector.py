@@ -17,6 +17,7 @@ import torch
 
 from wmav.data.latents import SOURCES, normalize_actions
 from wmav.data.policy_dataset import resize
+from wmav.envs.tabletop import BLOCKS
 from wmav.envs.tasks import Subgoal
 from wmav.models.diffusion_policy import DiffusionPolicy, subgoal_ids
 from wmav.models.vae import FrozenVAE
@@ -36,13 +37,17 @@ class Decision:
     seconds: dict = field(default_factory=dict)
 
 
+def policy_state(obs: dict) -> np.ndarray:
+    return np.concatenate([obs["ee_pos"], [obs["gripper"]], *[obs["blocks"][b] for b in BLOCKS]])
+
+
 class PolicyProposer:
     def __init__(self, policy: DiffusionPolicy, stats: dict, device):
         self.policy, self.stats, self.device = policy, stats, device
 
     def __call__(self, obs: dict, sg: Subgoal, k: int, generator: torch.Generator | None = None) -> np.ndarray:
         img = torch.from_numpy(resize(obs["image"][None], self.policy.cfg.image_size)).to(self.device)
-        state = torch.tensor(np.r_[obs["ee_pos"], obs["gripper"]], dtype=torch.float32, device=self.device)[None]
+        state = torch.tensor(policy_state(obs), dtype=torch.float32, device=self.device)[None]
         sg_ids = subgoal_ids(sg).to(self.device)[None]
         norm = self.policy.sample(img, state, sg_ids, num_samples=k, generator=generator)
         raw = norm.cpu() * self.stats["std"] + self.stats["mean"]

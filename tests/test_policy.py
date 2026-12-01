@@ -12,7 +12,7 @@ TINY = PolicyConfig(dim=64, depth=1, heads=2, diffusion_steps=20, sample_steps=4
 def obs(b=2):
     return (
         torch.randint(0, 255, (b, 64, 64, 3), dtype=torch.uint8),
-        torch.randn(b, 4),
+        torch.randn(b, 13),
         torch.stack([subgoal_ids(Subgoal("pick_place", "red_block", "plate_left"))] * b),
     )
 
