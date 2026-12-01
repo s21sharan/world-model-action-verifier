@@ -41,6 +41,9 @@ def main():
     print("per-step SSIM      ", metrics["ssim"])
     print("copy-last-frame    ", metrics["copy_ssim"])
     print("VAE ceiling        ", metrics["vae_ssim"])
+    print("motion MAE (model) ", metrics["motion_mae"])
+    print("motion MAE (copy)  ", metrics["copy_motion_mae"])
+    print("motion MAE (VAE)   ", metrics["vae_motion_mae"])
 
 
 if __name__ == "__main__":

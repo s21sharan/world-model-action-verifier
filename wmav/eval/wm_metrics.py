@@ -5,6 +5,10 @@ imagine `horizon` frames, decode them, and compare with the real frames.
 Reported next to two reference points:
   * copy-last-frame: predict that nothing moves (a model must beat this)
   * VAE ceiling: encode/decode the real frames (no model can beat this)
+
+Whole-frame SSIM is dominated by the static table, so copy-last-frame scores
+well on it. `motion_mae` measures error only on pixels that actually changed
+since the last context frame, which is what a verifier needs to get right.
 """
 
 from __future__ import annotations
@@ -29,6 +33,17 @@ def psnr(a: np.ndarray, b: np.ndarray) -> float:
     return float(peak_signal_noise_ratio(a, b, data_range=255))
 
 
+def motion_mask(real: np.ndarray, last: np.ndarray, thresh: int = 30) -> np.ndarray:
+    """Pixels whose colour moved by more than `thresh` (summed over RGB) since `last`."""
+    return np.abs(real.astype(np.int16) - last.astype(np.int16)).sum(-1) > thresh
+
+
+def masked_mae(a: np.ndarray, b: np.ndarray, mask: np.ndarray) -> float:
+    if not mask.any():
+        return float("nan")
+    return float(np.abs(a.astype(np.float32) - b.astype(np.float32))[mask].mean())
+
+
 @torch.no_grad()
 def evaluate_rollouts(wm: WorldModel, stats: dict, vae: FrozenVAE, cache: dict, npz_dir: str | Path, source: str,
                       context: int = 2, horizon: int = 8, max_episodes: int = 100, val_fraction: float = 0.05,
@@ -36,6 +51,7 @@ def evaluate_rollouts(wm: WorldModel, stats: dict, vae: FrozenVAE, cache: dict, 
     _, val_eps = split_episodes(len(cache["starts"]), val_fraction)
     rng = np.random.default_rng(0)
     per_step = {k: np.zeros(horizon) for k in ("ssim", "psnr", "copy_ssim", "copy_psnr", "vae_ssim")}
+    motion = {k: [[] for _ in range(horizon)] for k in ("motion_mae", "copy_motion_mae", "vae_motion_mae")}
     n = 0
     examples = []
     for e in tqdm(val_eps[:max_episodes], desc=f"rollouts ({source})"):
@@ -59,10 +75,17 @@ def evaluate_rollouts(wm: WorldModel, stats: dict, vae: FrozenVAE, cache: dict, 
             per_step["copy_ssim"][h] += ssim(last, real[h])
             per_step["copy_psnr"][h] += psnr(last, real[h])
             per_step["vae_ssim"][h] += ssim(recon[h], real[h])
+            mask = motion_mask(real[h], last)
+            if mask.any():
+                motion["motion_mae"][h].append(masked_mae(pred[h], real[h], mask))
+                motion["copy_motion_mae"][h].append(masked_mae(last, real[h], mask))
+                motion["vae_motion_mae"][h].append(masked_mae(recon[h], real[h], mask))
         if len(examples) < 4:
             examples.append((real, pred))
         n += 1
     out = {k: (v / max(n, 1)).round(4).tolist() for k, v in per_step.items()}
+    for k, v in motion.items():
+        out[k] = [round(float(np.mean(x)), 2) if x else None for x in v]
     out["episodes"] = n
     out[f"ssim_at_{horizon}"] = out["ssim"][-1]
     return out, examples
