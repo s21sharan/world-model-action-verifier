@@ -39,7 +39,7 @@ This repo is role 3. The policy still decides what to try; the world model is a 
 | Task suite | `wmav/envs/tasks.py` | 50 instances from 21 templates: pick-place, stack, lift, and two-step "tidy up" tasks. |
 | Scripted expert | `wmav/envs/scripted.py` | Privileged-state controller for demos (50/50 tasks clean, 39/50 with action noise 0.3). |
 | VAE | `wmav/models/vae.py` | Frozen `stabilityai/sd-vae-ft-mse`: 128×128 frames ⇄ 4×16×16 latents. |
-| World model | `wmav/models/world_model.py` | 28.7M-param latent transformer, block-causal over frames, actions + data source injected with AdaLN-Zero, residual next-latent prediction. |
+| World model | `wmav/models/world_model.py` | 8.0M-param latent transformer (256-d, 8 layers; a 28.7M config is included for larger GPUs), block-causal over frames, actions + data source injected with AdaLN-Zero, residual next-latent prediction. |
 | Policy | `wmav/models/diffusion_policy.py` | Subgoal-conditioned diffusion policy (CNN image encoder + transformer denoiser) over 16-step chunks, DDIM sampling. |
 | Planner | `wmav/verify/planner.py` | Claude turns an instruction into `(skill, object, target)` subgoals, constrained by a JSON schema. |
 | Verifier | `wmav/verify/scorers.py`, `selector.py` | Claude scores each candidate's imagined frames 0–10; the selector executes the argmax or resamples. |

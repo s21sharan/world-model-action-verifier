@@ -1,17 +1,19 @@
 # World model training. Two stages share this file:
 #   pretrain: BridgeData V2 only (real robot video)
 #   finetune: mostly MuJoCo rollouts, with some Bridge replay to avoid forgetting
+# Sized for a laptop GPU (Apple M3 Pro, MPS): ~8M params, ~0.4-0.8 s/step at batch 32.
+# The 28.7M default in WorldModelConfig (dim 384, depth 12) is the next size up for a CUDA GPU.
 model:
-  dim: 384
-  depth: 12
-  heads: 6
-  cond_dim: 256
+  dim: 256
+  depth: 8
+  heads: 4
+  cond_dim: 128
   max_frames: 16
 
 data:
   bridge_cache: data/bridge_latents.pt
   sim_cache: data/sim_latents.pt
-  num_frames: 8          # 7 transitions per training window
+  num_frames: 6          # 5 transitions per training window
   val_fraction: 0.05
 
 train:
@@ -20,7 +22,7 @@ train:
   weight_decay: 0.05
   warmup_steps: 500
   grad_clip: 1.0
-  amp: true              # bf16 autocast: roughly halves activation memory
+  amp: false             # bf16 autocast; saves memory on CUDA, no speedup measured on MPS
   context_noise: 0.1     # max std of Gaussian noise on input latents (rollout robustness)
   rollout_loss_steps: 0  # >0 adds a k-step autoregressive loss at the end of each window
   rollout_loss_weight: 0.5
@@ -30,9 +32,9 @@ train:
 
 stages:
   pretrain:
-    steps: 20000
+    steps: 8000
     mix: {bridge: 1.0}
   finetune:
-    steps: 10000
+    steps: 8000
     lr: 1.0e-4
     mix: {sim: 0.8, bridge: 0.2}
