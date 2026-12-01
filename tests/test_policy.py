@@ -12,7 +12,7 @@ TINY = PolicyConfig(dim=64, depth=1, heads=2, diffusion_steps=20, sample_steps=4
 def obs(b=2):
     return (
         torch.randint(0, 255, (b, 64, 64, 3), dtype=torch.uint8),
-        torch.randn(b, 13),
+        torch.randn(b, 19),
         torch.stack([subgoal_ids(Subgoal("pick_place", "red_block", "plate_left"))] * b),
     )
 
@@ -56,13 +56,32 @@ def test_policy_dataset_from_rollouts(tmp_path):
     assert torch.allclose(raw[-1, :6], torch.zeros(6), atol=1e-5)  # padded with "hold still"
 
 
-def test_make_state_uses_scaled_offsets():
+def test_make_state_is_goal_relative():
     from wmav.data.policy_dataset import make_state
+    from wmav.envs.tabletop import PLATE_POS
 
     ee = np.array([0.1, 0.0, 0.2, 1.0])
     blocks = np.array([0.1, 0.0, 0.0, 0.0, 0.0, 0.2, 0.3, 0.0, 0.2])
-    s = make_state(ee, blocks)
-    assert s.shape == (13,)
+    sg = subgoal_ids(Subgoal("pick_place", "red_block", "plate_left")).numpy()
+    s = make_state(ee, blocks, sg)
+    assert s.shape == (19,)
+    np.testing.assert_allclose(s[3], 1.0)  # gripper opening is not rescaled
     np.testing.assert_allclose(s[4:7], [0.0, 0.0, -2.0], atol=1e-5)  # red block 20 cm below
-    np.testing.assert_allclose(s[10:13], [2.0, 0.0, 0.0], atol=1e-5)
-    assert make_state(np.stack([ee] * 5), np.stack([blocks] * 5)).shape == (5, 13)
+    np.testing.assert_allclose(s[7:10], (PLATE_POS["plate_left"] - ee[:3]) * 10, atol=1e-5)
+    np.testing.assert_allclose(s[16:19], [2.0, 0.0, 0.0], atol=1e-5)
+    stack = make_state(ee, blocks, subgoal_ids(Subgoal("stack", "blue_block", "green_block")).numpy())
+    np.testing.assert_allclose(stack[4:7], [2.0, 0.0, 0.0], atol=1e-5)
+    np.testing.assert_allclose(stack[7:10], [-1.0, 0.0, 0.0], atol=1e-5)
+    lift = make_state(ee, blocks, subgoal_ids(Subgoal("lift", "green_block")).numpy())
+    np.testing.assert_allclose(lift[7:10], 0.0)
+    batch = make_state(np.stack([ee] * 5), np.stack([blocks] * 5), np.stack([sg] * 5))
+    assert batch.shape == (5, 19)
+
+
+def test_plate_constants_match_scene():
+    from wmav.envs.tabletop import PLATE_POS, PLATES, TabletopEnv
+
+    env = TabletopEnv()
+    for p in PLATES:
+        np.testing.assert_allclose(env.plate_pos(p), PLATE_POS[p], atol=1e-6)
+    env.close()
