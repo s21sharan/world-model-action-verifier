@@ -16,7 +16,7 @@ import numpy as np
 import torch
 
 from wmav.data.latents import SOURCES, normalize_actions
-from wmav.data.policy_dataset import resize
+from wmav.data.policy_dataset import make_state, resize
 from wmav.envs.tabletop import BLOCKS
 from wmav.envs.tasks import Subgoal
 from wmav.models.diffusion_policy import DiffusionPolicy, subgoal_ids
@@ -38,7 +38,8 @@ class Decision:
 
 
 def policy_state(obs: dict) -> np.ndarray:
-    return np.concatenate([obs["ee_pos"], [obs["gripper"]], *[obs["blocks"][b] for b in BLOCKS]])
+    ee = np.r_[obs["ee_pos"], obs["gripper"]]
+    return make_state(ee, np.concatenate([obs["blocks"][b] for b in BLOCKS]))
 
 
 class PolicyProposer:

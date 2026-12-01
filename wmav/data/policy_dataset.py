@@ -1,6 +1,8 @@
 """Behaviour-cloning dataset for the diffusion policy, built from MuJoCo rollouts.
 
-State is [ee xyz, gripper opening, red/green/blue block xyz] (13 dims).
+State is [ee xyz, gripper opening, offset from the gripper to each of the red,
+green and blue blocks] (13 dims), with positions in decimetres so they are on
+the same scale as the other inputs. See `make_state`.
 Perturbed episodes are skipped (their random bursts are not good labels), and
 so are episodes that failed. Images are stored at 64x64 so the whole set fits
 in memory on a laptop.
@@ -18,6 +20,17 @@ from tqdm import tqdm
 
 from wmav.envs.tasks import Subgoal
 from wmav.models.diffusion_policy import subgoal_ids
+
+
+POS_SCALE = 10.0  # metres -> decimetres
+
+
+def make_state(ee: np.ndarray, blocks: np.ndarray) -> np.ndarray:
+    """ee: [..., 4] (xyz + gripper opening); blocks: [..., 9] (xyz of 3 blocks)."""
+    ee = np.asarray(ee, dtype=np.float32)
+    blocks = np.asarray(blocks, dtype=np.float32).reshape(*ee.shape[:-1], 3, 3)
+    offsets = (blocks - ee[..., None, :3]).reshape(*ee.shape[:-1], 9)
+    return np.concatenate([ee[..., :3] * POS_SCALE, ee[..., 3:], offsets * POS_SCALE], axis=-1)
 
 
 def resize(frames: np.ndarray, size: int) -> np.ndarray:
@@ -43,7 +56,7 @@ class PolicyDataset(Dataset):
             T = len(ep["actions"])
             sgs = [subgoal_ids(Subgoal(*row)) for row in ep["subgoals"]]
             images.append(resize(ep["frames"][:T], image_size))
-            states.append(np.concatenate([ep["ee"][:T], ep["objects"][:T]], axis=1))
+            states.append(make_state(ep["ee"][:T], ep["objects"][:T]))
             actions.append(ep["actions"])
             subgoals.append(torch.stack([sgs[i] for i in ep["subgoal_index"]]))
             index += [(offset + t, offset + T) for t in range(T)]  # (step, episode end)
