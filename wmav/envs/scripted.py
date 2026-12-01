@@ -16,17 +16,13 @@ GRASP_Z = 0.012
 CARRY_Z = 0.12
 
 
-def block_yaw(env: TabletopEnv, name: str) -> float:
-    w, x, y, z = env.data.body(name).xquat
-    yaw = np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
-    return float((yaw + np.pi / 4) % (np.pi / 2) - np.pi / 4)  # cube symmetry
-
 
 class ScriptedExpert:
     def __init__(self, noise: float = 0.0, rng: np.random.Generator | None = None):
         self.noise = noise
         self.rng = rng or np.random.default_rng()
         self._close_steps = 0
+        self.last_clean: np.ndarray | None = None  # the action before noise, for relabelling
 
     def reset(self) -> None:
         self._close_steps = 0
@@ -42,7 +38,7 @@ class ScriptedExpert:
             target = np.r_[tcp[:2], CARRY_Z] if sg.skill != "lift" else tcp
             grip = 1.0 if sg.skill != "lift" else 0.0
         elif not held and self._close_steps == 0:
-            yaw_target = block_yaw(env, sg.obj)
+            yaw_target = env.block_yaw(sg.obj)
             xy_err = np.linalg.norm(tcp[:2] - obj[:2])
             if xy_err > 0.03 and tcp[2] < HOVER - 0.01:
                 target = np.r_[tcp[:2], HOVER]  # rise first so we don't sweep other blocks
@@ -85,6 +81,7 @@ class ScriptedExpert:
         action[:3] = np.clip(target - tcp, -MAX_POS_DELTA, MAX_POS_DELTA)
         action[5] = np.clip(yaw_target - env._yaw, -MAX_YAW_DELTA, MAX_YAW_DELTA)
         action[6] = grip
+        self.last_clean = action.copy()
         if self.noise > 0:
             action[:3] += self.rng.normal(0, self.noise * MAX_POS_DELTA, 3)
             action[5] += self.rng.normal(0, self.noise * MAX_YAW_DELTA)
