@@ -6,9 +6,11 @@ Only reads files the eval scripts wrote; sections without outputs say so.
 """
 
 import json
+import shutil
 from pathlib import Path
 
 OUT = Path("outputs")
+DOCS = Path("docs")
 RUNS = [
     ("eval_baseline", "Baseline policy (first sample), oracle subgoals"),
     ("eval_oracle", "Verifier with oracle scorer (upper bound), oracle subgoals"),
@@ -80,8 +82,11 @@ def main():
                 "| VAE ceiling error on moving pixels | " + fmt(m["vae_motion_mae"]) + " |",
             ]
         lines += [""]
-        if (OUT / "wm_eval" / f"{source}_rollouts.png").exists():
-            lines += [f"![{source} rollouts](outputs/wm_eval/{source}_rollouts.png)", "", "Rows alternate real / imagined.", ""]
+        img = OUT / "wm_eval" / f"{source}_rollouts.png"
+        if img.exists():
+            DOCS.mkdir(exist_ok=True)
+            shutil.copy(img, DOCS / img.name)  # outputs/ is not tracked
+            lines += [f"![{source} rollouts](docs/{img.name})", "", "Rows alternate real / imagined.", ""]
 
     lines += ["## Closed-loop task success", ""]
     rows = []
