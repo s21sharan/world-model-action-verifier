@@ -1,8 +1,9 @@
 """Behaviour-cloning dataset for the diffusion policy, built from MuJoCo rollouts.
 
-State is [ee xyz, gripper opening, offset from the gripper to each of the red,
-green and blue blocks] (13 dims), with positions in decimetres so they are on
-the same scale as the other inputs. See `make_state`.
+State is goal-relative (19 dims, positions in decimetres): ee xyz, gripper
+opening, offset from the gripper to the subgoal's object, offset to its target
+(a plate or another block; zero for "lift"), and offsets to all three blocks.
+See `make_state`.
 Perturbed episodes are skipped (their random bursts are not good labels), and
 so are episodes that failed. Images are stored at 64x64 so the whole set fits
 in memory on a laptop.
@@ -18,19 +19,30 @@ from PIL import Image
 from torch.utils.data import Dataset
 from tqdm import tqdm
 
-from wmav.envs.tasks import Subgoal
+from wmav.envs.tabletop import PLATE_POS, PLATES
+from wmav.envs.tasks import TARGETS, Subgoal
 from wmav.models.diffusion_policy import subgoal_ids
 
 
 POS_SCALE = 10.0  # metres -> decimetres
 
 
-def make_state(ee: np.ndarray, blocks: np.ndarray) -> np.ndarray:
-    """ee: [..., 4] (xyz + gripper opening); blocks: [..., 9] (xyz of 3 blocks)."""
+def make_state(ee: np.ndarray, blocks: np.ndarray, subgoal: np.ndarray) -> np.ndarray:
+    """ee: [..., 4] (xyz + gripper opening); blocks: [..., 9] (xyz of red, green,
+    blue); subgoal: [..., 3] ids from `subgoal_ids`. Returns [..., 19]."""
     ee = np.asarray(ee, dtype=np.float32)
-    blocks = np.asarray(blocks, dtype=np.float32).reshape(*ee.shape[:-1], 3, 3)
-    offsets = (blocks - ee[..., None, :3]).reshape(*ee.shape[:-1], 9)
-    return np.concatenate([ee[..., :3] * POS_SCALE, ee[..., 3:], offsets * POS_SCALE], axis=-1)
+    lead = ee.shape[:-1]
+    blocks = np.asarray(blocks, dtype=np.float32).reshape(*lead, 3, 3)
+    subgoal = np.asarray(subgoal).reshape(*lead, 3)
+    # candidate target positions in TARGETS order: plates, blocks, then "none"
+    plates = np.broadcast_to(np.stack([PLATE_POS[p] for p in PLATES]).astype(np.float32), (*lead, 2, 3))
+    targets = np.concatenate([plates, blocks, np.zeros((*lead, 1, 3), np.float32)], axis=-2)
+    obj = np.take_along_axis(blocks, subgoal[..., 1, None, None].repeat(3, -1), axis=-2)[..., 0, :]
+    tgt = np.take_along_axis(targets, subgoal[..., 2, None, None].repeat(3, -1), axis=-2)[..., 0, :]
+    pos = ee[..., :3]
+    tgt_off = np.where(subgoal[..., 2:3] == TARGETS.index("none"), 0.0, tgt - pos)
+    offsets = (blocks - pos[..., None, :]).reshape(*lead, 9)
+    return np.concatenate([pos, ee[..., 3:] / POS_SCALE, obj - pos, tgt_off, offsets], axis=-1) * POS_SCALE
 
 
 def resize(frames: np.ndarray, size: int) -> np.ndarray:
@@ -56,9 +68,10 @@ class PolicyDataset(Dataset):
             T = len(ep["actions"])
             sgs = [subgoal_ids(Subgoal(*row)) for row in ep["subgoals"]]
             images.append(resize(ep["frames"][:T], image_size))
-            states.append(make_state(ep["ee"][:T], ep["objects"][:T]))
+            sg_t = torch.stack([sgs[i] for i in ep["subgoal_index"]])
+            states.append(make_state(ep["ee"][:T], ep["objects"][:T], sg_t.numpy()))
             actions.append(ep["actions"])
-            subgoals.append(torch.stack([sgs[i] for i in ep["subgoal_index"]]))
+            subgoals.append(sg_t)
             index += [(offset + t, offset + T) for t in range(T)]  # (step, episode end)
             offset += T
         if not images:

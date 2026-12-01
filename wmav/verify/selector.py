@@ -37,9 +37,9 @@ class Decision:
     seconds: dict = field(default_factory=dict)
 
 
-def policy_state(obs: dict) -> np.ndarray:
+def policy_state(obs: dict, sg: Subgoal) -> np.ndarray:
     ee = np.r_[obs["ee_pos"], obs["gripper"]]
-    return make_state(ee, np.concatenate([obs["blocks"][b] for b in BLOCKS]))
+    return make_state(ee, np.concatenate([obs["blocks"][b] for b in BLOCKS]), subgoal_ids(sg).numpy())
 
 
 class PolicyProposer:
@@ -48,7 +48,7 @@ class PolicyProposer:
 
     def __call__(self, obs: dict, sg: Subgoal, k: int, generator: torch.Generator | None = None) -> np.ndarray:
         img = torch.from_numpy(resize(obs["image"][None], self.policy.cfg.image_size)).to(self.device)
-        state = torch.tensor(policy_state(obs), dtype=torch.float32, device=self.device)[None]
+        state = torch.tensor(policy_state(obs, sg), dtype=torch.float32, device=self.device)[None]
         sg_ids = subgoal_ids(sg).to(self.device)[None]
         norm = self.policy.sample(img, state, sg_ids, num_samples=k, generator=generator)
         raw = norm.cpu() * self.stats["std"] + self.stats["mean"]

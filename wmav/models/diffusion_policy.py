@@ -24,7 +24,7 @@ class PolicyConfig:
     image_size: int = 64
     chunk: int = 16
     action_dim: int = 7
-    state_dim: int = 13  # ee xyz + gripper opening + gripper-to-block offsets (see make_state)
+    state_dim: int = 19  # goal-relative state, see wmav.data.policy_dataset.make_state
     dim: int = 256
     depth: int = 4
     heads: int = 4

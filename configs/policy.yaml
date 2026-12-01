@@ -1,7 +1,7 @@
 model:
   image_size: 64
   chunk: 16
-  state_dim: 13
+  state_dim: 19
   dim: 256
   depth: 4
   heads: 4
