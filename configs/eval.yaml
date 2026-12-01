@@ -5,7 +5,7 @@ checkpoints:
 eval:
   num_tasks: 50
   seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # 50 tasks x 10 seeds = 500 episodes per mode
-  execute_steps: 8      # run 8 of each 16-step chunk, then re-decide
+  execute_steps: 4      # run 4 of each 16-step chunk, then re-decide (8: 1/10, 4: 4/10, 2: 5/10 on a 10-task check)
 
 verifier:
   num_candidates: 8
